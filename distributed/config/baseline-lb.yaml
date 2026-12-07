@@ -9,6 +9,20 @@ receivers:
     protocols:
       http:
         endpoint: 0.0.0.0:4318
+  # The collector's own metrics, for backend-cloud.yaml's metrics pipeline.
+  # The static labels become series labels in Mimir, so collectors and runs
+  # can be told apart (resource attributes would only reach target_info).
+  prometheus/self:
+    config:
+      scrape_configs:
+        - job_name: otel-collector
+          scrape_interval: 10s
+          static_configs:
+            - targets: [127.0.0.1:8888]
+              labels:
+                collector: ${env:COLLECTOR_NAME}
+                harness_run: ${env:RUN_ID}
+                harness_mode: baseline
 
 processors:
   memory_limiter:
@@ -16,6 +30,12 @@ processors:
     limit_mib: 768
     spike_limit_mib: 192
   batch: {}
+  # Metrics only: job and instance labels in Mimir (service.name and
+  # service.instance.id). Not on the trace pipeline, so app spans keep theirs.
+  resource/self:
+    attributes:
+      - { key: service.name, value: dts-harness-collector, action: upsert }
+      - { key: service.instance.id, value: "${env:COLLECTOR_NAME}", action: upsert }
 
 exporters:
   otlp_http/truth:

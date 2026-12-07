@@ -21,6 +21,7 @@ x-collector-env: &collector-env
   REDIS_UNAVAILABLE_BEHAVIOR: ${REDIS_UNAVAILABLE_BEHAVIOR:-keep_local}
   RATE_LIMIT: ${RATE_LIMIT:-0}
   PROB_PCT: ${PROB_PCT:-10}
+  SAMPLED_EXPORTERS: ${SAMPLED_EXPORTERS:-[otlp_http/sampled]}
   GRAFANA_CLOUD_OTLP_ENDPOINT: ${GRAFANA_CLOUD_OTLP_ENDPOINT:-}
   GRAFANA_CLOUD_INSTANCE_ID: ${GRAFANA_CLOUD_INSTANCE_ID:-}
 
@@ -92,11 +93,19 @@ services:
     image: otel-playground/otelcol-dts:latest
     profiles: [baseline]
     restart: unless-stopped
-    command: ["--config=/etc/otelcol/baseline-lb.yaml"]
+    command:
+      - --config=/etc/otelcol/baseline-lb.yaml
+      - --config=/etc/otelcol/backend-${BACKEND:-local}.yaml
     volumes: ["./config:/etc/otelcol:ro"]
+    secrets: [grafana_cloud_otlp_token]
+    environment: { <<: *collector-env, COLLECTOR_NAME: lb-1 }
     depends_on: [tail-1, tail-2, tail-3, jaeger-truth]
-  lb-2: *lb
-  lb-3: *lb
+  lb-2:
+    <<: *lb
+    environment: { <<: *collector-env, COLLECTOR_NAME: lb-2 }
+  lb-3:
+    <<: *lb
+    environment: { <<: *collector-env, COLLECTOR_NAME: lb-3 }
 
   tail-1: &tail
     image: otel-playground/otelcol-dts:latest

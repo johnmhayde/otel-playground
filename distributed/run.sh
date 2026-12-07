@@ -46,6 +46,13 @@ mkdir -p "$results"
 if [ "$BACKEND" = cloud ] && [ ! -s secrets/grafana_cloud_otlp_token ]; then
   echo "BACKEND=cloud needs secrets/grafana_cloud_otlp_token (secrets/README.md)" >&2; exit 1
 fi
+# With BACKEND=cloud, sampled spans also go to jaeger-sampled, which
+# verify.py checks (config/backend-cloud.yaml).
+if [ "$BACKEND" = cloud ]; then
+  export SAMPLED_EXPORTERS='[otlp_http/sampled, otlp_http/sampled_local]'
+else
+  export SAMPLED_EXPORTERS='[otlp_http/sampled]'
+fi
 compose() { docker compose --profile "$profile" "$@"; }
 
 echo "== $RUN_ID: $profile, POLICIES=$POLICIES, BACKEND=$BACKEND, ${RATE}/s for ${DURATION_S}s"
@@ -62,7 +69,7 @@ stats_pid=$!
 redis_before=""
 [ "$profile" = distributed ] && redis_before=$(compose exec -T redis redis-cli INFO stats | tr -d '\r' | grep -E '^total_commands_processed:' | cut -d: -f2)
 
-python3 verify/verify.py probe --backend "$BACKEND" --duration "$DURATION_S" --interval 10 \
+python3 verify/verify.py probe --backend local --duration "$DURATION_S" --interval 10 \
   --out "$results/probe.jsonl" >"$results/probe.log" 2>&1 &
 probe_pid=$!
 
@@ -84,7 +91,7 @@ kill "$stats_pid" 2>/dev/null || true
 metrics=""
 [ "$profile" = distributed ] && metrics="http://localhost:18881/metrics,http://localhost:18882/metrics,http://localhost:18883/metrics"
 set +e
-python3 verify/verify.py verify --backend "$BACKEND" --k6 "$results/k6.json" --mode "$profile" \
+python3 verify/verify.py verify --backend local --k6 "$results/k6.json" --mode "$profile" \
   --policies "$POLICIES" --prob-pct "$PROB_PCT" --metrics-urls "$metrics" \
   ${verify_args[@]+"${verify_args[@]}"} --out "$results/verify.json" > /dev/null
 verify_exit=$?

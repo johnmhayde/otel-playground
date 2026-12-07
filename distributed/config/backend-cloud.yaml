@@ -1,5 +1,8 @@
 # Sampled spans and the collector's own metrics go to Grafana Cloud (Tempo and
 # Mimir) through the OTLP gateway. The token is a Docker secret (secrets/).
+# Sampled spans also go to the local jaeger-sampled, so verify.py can check
+# every trace locally without a Grafana read token or thousands of API calls;
+# Tempo gets exactly the same spans.
 extensions:
   basic_auth/grafana_cloud:
     client_auth:
@@ -11,11 +14,15 @@ exporters:
     endpoint: ${env:GRAFANA_CLOUD_OTLP_ENDPOINT}
     auth:
       authenticator: basic_auth/grafana_cloud
+  otlp_http/sampled_local:
+    endpoint: http://jaeger-sampled:4318
+    tls:
+      insecure: true
 
 service:
   extensions: [health_check, basic_auth/grafana_cloud]
   pipelines:
     metrics/self:
       receivers: [prometheus/self]
-      processors: [resource/harness, batch]
+      processors: [resource/self, batch]
       exporters: [otlp_http/sampled]

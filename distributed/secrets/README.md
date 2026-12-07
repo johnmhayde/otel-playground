@@ -6,7 +6,7 @@ Files here are gitignored (except this README). They never go in
 | File | What it is | Needed for |
 | --- | --- | --- |
 | `grafana_cloud_otlp_token` | Grafana Cloud access policy token with `traces:write` and `metrics:write` | `BACKEND=cloud`: the collectors' OTLP export, mounted as a Docker secret |
-| `grafana_sa_token` | Grafana service account token with Viewer access (read only) | `verify.py` with `BACKEND=cloud`: reads traces from Tempo through Grafana's data source proxy |
+| `grafana_sa_token` | Grafana service account token with Viewer access (read only) | Optional: `verify.py verify --backend cloud`, to check traces in Tempo itself instead of jaeger-sampled |
 
 Create a token in the Grafana Cloud portal (Access Policies, or a service
 account for the read token), then write it without a trailing newline and
