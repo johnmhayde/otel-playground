@@ -19,7 +19,13 @@
 # leave the stack running afterwards.
 set -euo pipefail
 cd "$(dirname "$0")"
-[ -f .env ] && set -a && . ./.env && set +a
+# .env supplies defaults; variables already set in the environment win.
+if [ -f .env ]; then
+  while IFS='=' read -r key value; do
+    case "$key" in ''|\#*) continue ;; esac
+    [ -z "${!key+x}" ] && export "$key=$value"
+  done < .env
+fi
 
 scenario=${1:?usage: run.sh <scenario>}
 export BACKEND=${BACKEND:-local}
