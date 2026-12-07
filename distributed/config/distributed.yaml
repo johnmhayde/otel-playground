@@ -52,7 +52,6 @@ processors:
     decision_wait: ${env:DECISION_WAIT}
     decision_grace: 2s
     num_traces: 100000
-    tenant_key: tenant.id
     key_prefix: dts-${env:RUN_ID}
     redis_unavailable_behavior: ${env:REDIS_UNAVAILABLE_BEHAVIOR}
     rate_limit:

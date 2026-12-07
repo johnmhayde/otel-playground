@@ -10,7 +10,7 @@
 #   probabilistic  distributed, plus a PROB_PCT% probabilistic policy
 #   redis-down     probabilistic; Redis stops for the middle third of the run
 #                  (REDIS_UNAVAILABLE_BEHAVIOR: keep_local or probabilistic_only)
-#   rate-limit     base, with RATE_LIMIT=5/s per tenant and an error storm
+#   rate-limit     base, with RATE_LIMIT=5/s across the fleet and an error storm
 #   baseline       two-tier load_balancing + tail_sampling, base policies
 #   baseline-probabilistic   the same with the probabilistic policy
 #

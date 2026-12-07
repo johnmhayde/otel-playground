@@ -3,7 +3,7 @@
 
 Ground truth comes from three places:
   * k6's JSON output (--out json): every trace the run started, with the fault
-    k6 asked for (none, error, latency) and the tenant.
+    k6 asked for (none, error, latency).
   * jaeger-truth: every span of every trace, captured before sampling.
   * the sampled backend: jaeger-sampled (BACKEND=local) or Grafana Cloud Tempo
     through Grafana's data source proxy (BACKEND=cloud).
@@ -145,7 +145,7 @@ def probabilistic_keeps(trace_id_hex, pct, salt=DEFAULT_HASH_SALT):
 
 
 def load_k6(path):
-    """Returns {trace_id: {fault, tenant, status, time}} from k6 JSON output."""
+    """Returns {trace_id: {fault, status, time}} from k6 JSON output."""
     traces = {}
     with open(path) as f:
         for line in f:
@@ -158,7 +158,6 @@ def load_k6(path):
                 continue
             traces[tid] = {
                 "fault": tags.get("fault", "none"),
-                "tenant": tags.get("tenant", ""),
                 "status": tags.get("status", ""),
                 "time": rec["data"]["time"],
             }
@@ -318,20 +317,20 @@ def verify(args):
 
 
 def check_rate_limit(traces, spans, kept_ids, args):
-    """Keep policies may keep at most rate_limit traces per tenant per second.
-    Requests are grouped by the second k6 sent them, which approximates the
-    collectors' windows; one second of slack per tenant-second absorbs
-    boundary effects."""
+    """Keep policies may keep at most rate_limit traces per second, across all
+    collectors. Requests are grouped by the second k6 sent them, which
+    approximates the collectors' windows; one second of slack per second
+    absorbs boundary effects."""
     buckets = collections.defaultdict(lambda: {"sent": 0, "kept": 0})
     for tid, info in traces.items():
         if info["fault"] == "none" or not spans[tid][0]:
             continue
         sec = info["time"][:19]  # RFC3339 to the second
-        b = buckets[(info["tenant"], sec)]
+        b = buckets[sec]
         b["sent"] += 1
         b["kept"] += tid in kept_ids
     limit = args.rate_limit
-    over = [{"tenant": k[0], "second": k[1], **v} for k, v in buckets.items() if v["kept"] > 2 * limit]
+    over = [{"second": k, **v} for k, v in buckets.items() if v["kept"] > 2 * limit]
     total_cap = sum(min(v["sent"], 2 * limit) for v in buckets.values())
     kept = sum(v["kept"] for v in buckets.values())
     sent = sum(v["sent"] for v in buckets.values())
@@ -340,8 +339,8 @@ def check_rate_limit(traces, spans, kept_ids, args):
     under_sent = sum(v["sent"] for v in under_limit_seconds)
     ok = not over and kept <= total_cap and (under_sent == 0 or under_kept / under_sent >= 0.95)
     return check("rate limit: error storm capped", ok, {
-        "limit_per_tenant_second": limit, "keep_worthy_sent": sent, "kept": kept,
-        "tenant_seconds_over_2x_limit": over[:5],
+        "limit_per_second": limit, "keep_worthy_sent": sent, "kept": kept,
+        "seconds_over_2x_limit": over[:5],
         "capture_in_seconds_under_limit": round(under_kept / under_sent, 4) if under_sent else None,
     })
 

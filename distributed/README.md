@@ -11,7 +11,7 @@ comparison.
                          k6 (warehouseapi/dev/k6/distributed-sampling.js)
                           |  own traceparent per request, X-Fault: error | latency
               +-----------+-----------+
-            api-a       api-b       api-c        warehouseapi, one tenant each,
+            api-a       api-b       api-c        three warehouseapi instances,
               |           |           |          one span per OTLP export
               +-----------+-----------+
                           |
@@ -48,7 +48,7 @@ trace is only complete if every one of them reached the same decision.
 ./run.sh probabilistic         # plus a 10% probabilistic policy
 ./run.sh redis-down            # Redis stops for the middle third of the run
 REDIS_UNAVAILABLE_BEHAVIOR=probabilistic_only ./run.sh redis-down
-./run.sh rate-limit            # 5 keeps/s per tenant, with an error storm
+./run.sh rate-limit            # 5 keeps/s across the fleet, with an error storm
 ./run.sh baseline              # two-tier load_balancing + tail_sampling
 ./run.sh baseline-probabilistic
 ```
@@ -84,7 +84,7 @@ traces in Tempo.
 | No baseline by default | With `POLICIES=base`, no healthy trace is kept |
 | Baseline rate and agreement | With `probabilistic`, the kept share is within 4σ of `PROB_PCT`, and the kept set is exactly the one tail_sampling's FNV hash selects |
 | Redis down | Collectors stay up and `decisions_redis_unavailable` increments; under `probabilistic_only` traces stay complete |
-| Rate limit | Keeps per tenant per second stay within the limit (2x slack for window boundaries) |
+| Rate limit | Keeps per second, across all collectors, stay within the limit (2x slack for window boundaries) |
 
 The verifier reads kept traces from jaeger-sampled. With `BACKEND=cloud` the
 collectors send the same sampled spans to both Tempo and jaeger-sampled, so no

@@ -194,25 +194,19 @@ services:
       migrate:
         condition: service_completed_successfully
 
-  # One tenant per instance: tenant.id is a resource attribute, so every span
-  # of a trace carries it (distributed_tail_sampling assumption A2).
   api-a:
     <<: *api
-    environment: { <<: *api-env, OTEL_RESOURCE_ATTRIBUTES: "tenant.id=tenant-a" }
     ports: ["127.0.0.1:18080:8080"] # for verify.py probe
   api-b:
     <<: *api
-    environment: { <<: *api-env, OTEL_RESOURCE_ATTRIBUTES: "tenant.id=tenant-b" }
   api-c:
     <<: *api
-    environment: { <<: *api-env, OTEL_RESOURCE_ATTRIBUTES: "tenant.id=tenant-c" }
 
   k6:
     image: grafana/k6:1.3.0
     profiles: [tools]
     environment:
       BASE_URLS: http://api-a:8080,http://api-b:8080,http://api-c:8080
-      TENANTS: tenant-a,tenant-b,tenant-c
     volumes:
       - ../../warehouseapi/dev/k6:/scripts:ro
       - ./results:/results
