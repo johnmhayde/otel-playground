@@ -31,3 +31,7 @@ Values to tweak:
 - `DURATION` env var — test length (default `10m`), e.g. `k6 run -e DURATION=30m k6/load.js`
 - `BASE_URL` env var — target host (default `http://localhost:8000`)
 - `maxVUs` — raise if k6 warns about insufficient VUs (e.g. at higher rates)
+
+### distributed tail sampling
+[`distributed/`](distributed/README.md) is a separate stack for testing the `distributed_tail_sampling` processor from a local contrib fork: three collectors behind a round robin front share keep decisions through Redis, with warehouseapi as the traced app and a two-tier `load_balancing` + `tail_sampling` baseline for comparison.
+

@@ -1,0 +1,78 @@
+# Collector config for the distributed tail sampling setup: three of these sit
+# behind nginx (round robin) and share keep decisions through Redis.
+#
+#   traces/truth:   every span, before sampling -> jaeger-truth (ground truth)
+#   traces/sampled: distributed_tail_sampling -> the backend (backend-*.yaml)
+#
+# Layered with backend-<local|cloud>.yaml and policies-<base|probabilistic>.yaml
+# (later files win; lists are replaced, maps merged).
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+  # The collector's own metrics, for backend-cloud.yaml's metrics pipeline.
+  prometheus/self:
+    config:
+      scrape_configs:
+        - job_name: otel-collector
+          scrape_interval: 10s
+          static_configs:
+            - targets: [127.0.0.1:8888]
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 768
+    spike_limit_mib: 192
+  batch: {}
+  # Identifies the run and setup on every exported span and metric.
+  resource/harness:
+    attributes:
+      - { key: harness.run, value: "${env:RUN_ID}", action: upsert }
+      - { key: harness.mode, value: distributed, action: upsert }
+      - { key: harness.collector, value: "${env:COLLECTOR_NAME}", action: upsert }
+  distributed_tail_sampling:
+    decision_wait: ${env:DECISION_WAIT}
+    decision_grace: 2s
+    num_traces: 100000
+    tenant_key: tenant.id
+    key_prefix: dts-${env:RUN_ID}
+    redis_unavailable_behavior: ${env:REDIS_UNAVAILABLE_BEHAVIOR}
+    rate_limit:
+      traces_per_window: ${env:RATE_LIMIT}
+      window: 1s
+    redis:
+      endpoint: redis:6379
+    # policies come from policies-*.yaml
+
+exporters:
+  otlp_http/truth:
+    endpoint: http://jaeger-truth:4318
+    tls:
+      insecure: true
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      level: detailed
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    traces/truth:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/truth]
+    traces/sampled:
+      receivers: [otlp]
+      processors: [memory_limiter, distributed_tail_sampling, resource/harness, batch]
+      exporters: [otlp_http/sampled]

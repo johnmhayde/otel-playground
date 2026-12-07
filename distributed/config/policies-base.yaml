@@ -1,0 +1,12 @@
+# No probabilistic policy: only error and slow traces are kept.
+processors:
+  distributed_tail_sampling:
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: slow
+        type: latency
+        latency:
+          threshold_ms: 1000

@@ -1,0 +1,6 @@
+.env
+secrets/*
+!secrets/README.md
+results/*
+!results/.gitkeep
+collector/build/

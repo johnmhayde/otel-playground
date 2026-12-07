@@ -1,0 +1,41 @@
+# Collector for the distributed tail sampling harness, built from the local
+# fork of opentelemetry-collector-contrib (distributed_tail_sampling isn't
+# published). Versions are copied from the fork's
+# cmd/otelcontribcol/builder-config.yaml so they resolve together; build.sh
+# adds a replace for every module in the fork, as the fork's own
+# `make genotelcontribcol` does, so contrib components come from the fork.
+dist:
+  module: github.com/johnmhayde/otel-playground/distributed/otelcol-dts
+  name: otelcol-dts
+  description: otel-playground collector for distributed tail sampling tests
+  version: 0.166.0-dev
+  output_path: OUTPUT_PATH
+
+extensions:
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/basicauthextension v0.166.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/healthcheckextension v0.166.0
+
+receivers:
+  - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v0.166.1-0.20261203103250-3502ec9ed331
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver v0.166.0
+
+processors:
+  - gomod: go.opentelemetry.io/collector/processor/batchprocessor v0.166.1-0.20261203103250-3502ec9ed331
+  - gomod: go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.166.1-0.20261203103250-3502ec9ed331
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourceprocessor v0.166.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/distributedtailsamplingprocessor v0.166.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/tailsamplingprocessor v0.166.0
+
+exporters:
+  - gomod: go.opentelemetry.io/collector/exporter/debugexporter v0.166.1-0.20261203103250-3502ec9ed331
+  - gomod: go.opentelemetry.io/collector/exporter/otlpexporter v0.166.1-0.20261203103250-3502ec9ed331
+  - gomod: go.opentelemetry.io/collector/exporter/otlphttpexporter v0.166.1-0.20261203103250-3502ec9ed331
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/exporter/loadbalancingexporter v0.159.0
+
+connectors:
+  - gomod: go.opentelemetry.io/collector/connector/forwardconnector v0.166.1-0.20261203103250-3502ec9ed331
+
+providers:
+  - gomod: go.opentelemetry.io/collector/confmap/provider/envprovider v1.72.1-0.20261203103250-3502ec9ed331
+  - gomod: go.opentelemetry.io/collector/confmap/provider/fileprovider v1.72.1-0.20261203103250-3502ec9ed331
+  - gomod: go.opentelemetry.io/collector/confmap/provider/yamlprovider v1.72.1-0.20261203103250-3502ec9ed331

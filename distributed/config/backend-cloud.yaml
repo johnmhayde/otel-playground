@@ -1,0 +1,21 @@
+# Sampled spans and the collector's own metrics go to Grafana Cloud (Tempo and
+# Mimir) through the OTLP gateway. The token is a Docker secret (secrets/).
+extensions:
+  basic_auth/grafana_cloud:
+    client_auth:
+      username: ${env:GRAFANA_CLOUD_INSTANCE_ID}
+      password: ${file:/run/secrets/grafana_cloud_otlp_token}
+
+exporters:
+  otlp_http/sampled:
+    endpoint: ${env:GRAFANA_CLOUD_OTLP_ENDPOINT}
+    auth:
+      authenticator: basic_auth/grafana_cloud
+
+service:
+  extensions: [health_check, basic_auth/grafana_cloud]
+  pipelines:
+    metrics/self:
+      receivers: [prometheus/self]
+      processors: [resource/harness, batch]
+      exporters: [otlp_http/sampled]

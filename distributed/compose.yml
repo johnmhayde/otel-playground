@@ -1,0 +1,213 @@
+# Distributed tail sampling harness. See README.md; run.sh drives whole runs.
+#
+# Profiles (pick one):
+#   distributed  3 collectors with distributed_tail_sampling, sharing Redis
+#   baseline     3 load_balancing collectors in front of 3 tail_sampling ones
+#
+# Settings come from .env (see .env.example) or the environment.
+name: dts-harness
+
+x-db-env: &db-env
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: warehouse
+  DB_USER: warehouse
+  DB_PASSWORD: warehouse
+  DB_SSLMODE: disable
+
+x-collector-env: &collector-env
+  RUN_ID: ${RUN_ID:-manual}
+  DECISION_WAIT: ${DECISION_WAIT:-10s}
+  REDIS_UNAVAILABLE_BEHAVIOR: ${REDIS_UNAVAILABLE_BEHAVIOR:-keep_local}
+  RATE_LIMIT: ${RATE_LIMIT:-0}
+  PROB_PCT: ${PROB_PCT:-10}
+  GRAFANA_CLOUD_OTLP_ENDPOINT: ${GRAFANA_CLOUD_OTLP_ENDPOINT:-}
+  GRAFANA_CLOUD_INSTANCE_ID: ${GRAFANA_CLOUD_INSTANCE_ID:-}
+
+x-collector: &collector
+  image: otel-playground/otelcol-dts:latest # collector/build.sh
+  profiles: [distributed]
+  restart: unless-stopped
+  command:
+    - --config=/etc/otelcol/distributed.yaml
+    - --config=/etc/otelcol/backend-${BACKEND:-local}.yaml
+    - --config=/etc/otelcol/policies-${POLICIES:-base}.yaml
+  volumes:
+    - ./config:/etc/otelcol:ro
+  secrets: [grafana_cloud_otlp_token]
+  depends_on: [redis, jaeger-truth]
+
+x-api: &api
+  build:
+    context: ../../warehouseapi/api
+    target: api
+  environment: &api-env
+    <<: *db-env
+    APP_ENV: development
+    API_ADDR: ":8080"
+    API_LOG_LEVEL: warn
+    API_FAULT_INJECTION: "true"
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://otlp-front:4318
+    # One span per export, so nginx's round robin scatters the spans of
+    # every trace across the collectors.
+    OTEL_BSP_MAX_EXPORT_BATCH_SIZE: "1"
+    OTEL_BSP_SCHEDULE_DELAY: "50"
+    OTEL_BSP_MAX_QUEUE_SIZE: "65536"
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  # --- distributed profile ------------------------------------------------
+  redis:
+    image: redis:7.4-alpine
+    profiles: [distributed]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:16379:6379"]
+
+  collector-1:
+    <<: *collector
+    environment: { <<: *collector-env, COLLECTOR_NAME: collector-1 }
+    ports: ["127.0.0.1:18881:8888"]
+  collector-2:
+    <<: *collector
+    environment: { <<: *collector-env, COLLECTOR_NAME: collector-2 }
+    ports: ["127.0.0.1:18882:8888"]
+  collector-3:
+    <<: *collector
+    environment: { <<: *collector-env, COLLECTOR_NAME: collector-3 }
+    ports: ["127.0.0.1:18883:8888"]
+
+  otlp-front-distributed:
+    image: nginx:1.27-alpine
+    profiles: [distributed]
+    volumes: ["./nginx/distributed.conf:/etc/nginx/nginx.conf:ro"]
+    networks:
+      default:
+        aliases: [otlp-front]
+    depends_on: [collector-1, collector-2, collector-3]
+
+  # --- baseline profile ---------------------------------------------------
+  lb-1: &lb
+    image: otel-playground/otelcol-dts:latest
+    profiles: [baseline]
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/baseline-lb.yaml"]
+    volumes: ["./config:/etc/otelcol:ro"]
+    depends_on: [tail-1, tail-2, tail-3, jaeger-truth]
+  lb-2: *lb
+  lb-3: *lb
+
+  tail-1: &tail
+    image: otel-playground/otelcol-dts:latest
+    profiles: [baseline]
+    restart: unless-stopped
+    command:
+      - --config=/etc/otelcol/baseline-tail.yaml
+      - --config=/etc/otelcol/backend-${BACKEND:-local}.yaml
+      - --config=/etc/otelcol/tail-policies-${POLICIES:-base}.yaml
+    volumes: ["./config:/etc/otelcol:ro"]
+    secrets: [grafana_cloud_otlp_token]
+    environment: { <<: *collector-env, COLLECTOR_NAME: tail-1 }
+    ports: ["127.0.0.1:18891:8888"]
+  tail-2:
+    <<: *tail
+    environment: { <<: *collector-env, COLLECTOR_NAME: tail-2 }
+    ports: ["127.0.0.1:18892:8888"]
+  tail-3:
+    <<: *tail
+    environment: { <<: *collector-env, COLLECTOR_NAME: tail-3 }
+    ports: ["127.0.0.1:18893:8888"]
+
+  otlp-front-baseline:
+    image: nginx:1.27-alpine
+    profiles: [baseline]
+    volumes: ["./nginx/baseline.conf:/etc/nginx/nginx.conf:ro"]
+    networks:
+      default:
+        aliases: [otlp-front]
+    depends_on: [lb-1, lb-2, lb-3]
+
+  # --- always ---------------------------------------------------------------
+  # Every span, before sampling: the ground truth verify.py compares against.
+  jaeger-truth:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      MEMORY_MAX_TRACES: "2000000"
+    ports: ["127.0.0.1:16686:16686"]
+
+  # Sampled spans when BACKEND=local.
+  jaeger-sampled:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      MEMORY_MAX_TRACES: "2000000"
+    ports: ["127.0.0.1:16687:16686"]
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: warehouse
+      POSTGRES_USER: warehouse
+      POSTGRES_PASSWORD: warehouse
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "warehouse", "-d", "warehouse"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  migrate:
+    build:
+      context: ../../warehouseapi/api
+      target: migrate
+    command: ["up"]
+    environment: *db-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  seed:
+    image: postgres:17-alpine
+    profiles: [tools]
+    environment:
+      <<: *db-env
+      PGAPPNAME: warehouse-seed
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        PGHOST="$$DB_HOST" PGPORT="$$DB_PORT" PGDATABASE="$$DB_NAME"
+        PGUSER="$$DB_USER" PGPASSWORD="$$DB_PASSWORD" PGSSLMODE="$$DB_SSLMODE"
+        exec psql -v ON_ERROR_STOP=1 --single-transaction --no-psqlrc -f /seed/seed.sql
+    volumes: ["../../warehouseapi/dev/seed:/seed:ro"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # One tenant per instance: tenant.id is a resource attribute, so every span
+  # of a trace carries it (distributed_tail_sampling assumption A2).
+  api-a:
+    <<: *api
+    environment: { <<: *api-env, OTEL_RESOURCE_ATTRIBUTES: "tenant.id=tenant-a" }
+    ports: ["127.0.0.1:18080:8080"] # for verify.py probe
+  api-b:
+    <<: *api
+    environment: { <<: *api-env, OTEL_RESOURCE_ATTRIBUTES: "tenant.id=tenant-b" }
+  api-c:
+    <<: *api
+    environment: { <<: *api-env, OTEL_RESOURCE_ATTRIBUTES: "tenant.id=tenant-c" }
+
+  k6:
+    image: grafana/k6:1.3.0
+    profiles: [tools]
+    environment:
+      BASE_URLS: http://api-a:8080,http://api-b:8080,http://api-c:8080
+      TENANTS: tenant-a,tenant-b,tenant-c
+    volumes:
+      - ../../warehouseapi/dev/k6:/scripts:ro
+      - ./results:/results
+
+secrets:
+  grafana_cloud_otlp_token:
+    file: ./secrets/grafana_cloud_otlp_token

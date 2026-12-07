@@ -1,0 +1,13 @@
+# Same policies as policies-base.yaml. Note: tail_sampling's latency policy
+# measures the whole trace, not single spans (distributed_tail_sampling E1).
+processors:
+  tail_sampling:
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: slow
+        type: latency
+        latency:
+          threshold_ms: 1000

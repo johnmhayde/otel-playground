@@ -1,0 +1,7 @@
+# Sampled spans go to a local Jaeger (jaeger-sampled), for runs without
+# Grafana Cloud credentials.
+exporters:
+  otlp_http/sampled:
+    endpoint: http://jaeger-sampled:4318
+    tls:
+      insecure: true
